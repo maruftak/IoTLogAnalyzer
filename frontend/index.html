@@ -1,0 +1,1577 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>IOTlogAnalyze — Honeypot Intelligence Platform</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<style>
+  :root {
+    --bg-primary:#0d1117; --bg-secondary:#161b22; --bg-card:#1c2128;
+    --border:#30363d; --text-primary:#e6edf3; --text-secondary:#8b949e;
+    --accent:#58a6ff; --green:#3fb950; --red:#f85149; --orange:#f0883e;
+    --yellow:#d29922; --purple:#bc8cff;
+  }
+  body{background:var(--bg-primary);color:var(--text-primary);font-family:'Inter',system-ui,sans-serif;margin:0;}
+  .card{background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:16px;}
+  .tab-btn{padding:8px 20px;border-radius:6px;font-size:13px;font-weight:500;cursor:pointer;
+            border:1px solid transparent;transition:all .2s;color:var(--text-secondary);}
+  .tab-btn.active{background:var(--accent);color:#fff;border-color:var(--accent);}
+  .tab-btn:hover:not(.active){background:var(--bg-card);color:var(--text-primary);border-color:var(--border);}
+  .stat-card{background:var(--bg-card);border:1px solid var(--border);border-radius:8px;
+              padding:16px 20px;position:relative;overflow:hidden;}
+  .stat-card::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;}
+  .stat-card.blue::before{background:var(--accent);}
+  .stat-card.red::before{background:var(--red);}
+  .stat-card.green::before{background:var(--green);}
+  .stat-card.orange::before{background:var(--orange);}
+  .stat-card.purple::before{background:var(--purple);}
+  .sev-badge{padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;text-transform:uppercase;}
+  .sev-critical{background:rgba(248,81,73,.15);color:var(--red);border:1px solid rgba(248,81,73,.3);}
+  .sev-high{background:rgba(240,136,62,.15);color:var(--orange);border:1px solid rgba(240,136,62,.3);}
+  .sev-medium{background:rgba(210,153,34,.15);color:var(--yellow);border:1px solid rgba(210,153,34,.3);}
+  .sev-low{background:rgba(63,185,80,.15);color:var(--green);border:1px solid rgba(63,185,80,.3);}
+  .upload-zone{border:2px dashed var(--border);border-radius:10px;padding:40px;text-align:center;
+               transition:all .2s;cursor:pointer;}
+  .upload-zone:hover,.upload-zone.drag{border-color:var(--accent);background:rgba(88,166,255,.05);}
+  .progress-bar{height:4px;background:var(--border);border-radius:2px;overflow:hidden;}
+  .progress-fill{height:100%;background:var(--accent);transition:width .3s;}
+  .table-row:hover{background:rgba(88,166,255,.04);}
+  .tab-panel{display:none;} .tab-panel.active{display:block;}
+  ::-webkit-scrollbar{width:6px;height:6px;}
+  ::-webkit-scrollbar-track{background:var(--bg-secondary);}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px;}
+  .spinner{width:20px;height:20px;border:2px solid var(--border);border-top-color:var(--accent);
+            border-radius:50%;animation:spin .8s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .rec-card{background:var(--bg-secondary);border-left:4px solid;border-radius:0 8px 8px 0;padding:14px 16px;margin-bottom:10px;}
+  .rec-critical{border-color:var(--red);}
+  .rec-high{border-color:var(--orange);}
+  .rec-medium{border-color:var(--yellow);}
+  .rec-low{border-color:var(--green);}
+  .tooltip{position:relative;}
+  .tooltip:hover::after{content:attr(data-tip);position:absolute;bottom:100%;left:50%;
+    transform:translateX(-50%);background:#000;color:#fff;padding:4px 8px;border-radius:4px;
+    font-size:11px;white-space:nowrap;z-index:99;}
+  .fade-in{animation:fadeIn .4s ease;}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════ TOP NAV ═══ -->
+<nav style="background:var(--bg-secondary);border-bottom:1px solid var(--border);padding:0 24px;
+            display:flex;align-items:center;justify-content:space-between;height:56px;position:sticky;top:0;z-index:50;">
+  <div style="display:flex;align-items:center;gap:12px;">
+    <span style="font-size:20px;">🔬</span>
+    <span style="font-size:16px;font-weight:700;color:var(--accent);">IOTlogAnalyze</span>
+    <span style="font-size:11px;color:var(--text-secondary);background:var(--bg-card);
+                 padding:2px 8px;border-radius:10px;border:1px solid var(--border);">
+      Honeypot Intelligence Platform
+    </span>
+  </div>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <span id="health-dot" style="width:8px;height:8px;border-radius:50%;background:var(--text-secondary);display:inline-block;"></span>
+    <span id="health-text" style="font-size:12px;color:var(--text-secondary);">Connecting…</span>
+    <span id="total-events-badge" style="font-size:12px;color:var(--text-secondary);"></span>
+    <button onclick="openUpload()" style="background:var(--accent);color:#fff;border:none;padding:6px 14px;
+                    border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;">
+      ↑ Import Logs
+    </button>
+  </div>
+</nav>
+
+<!-- ════════════════════════════════════════════ LIVE INGEST BANNER ════ -->
+<div id="ingest-banner" style="display:none;background:rgba(88,166,255,.08);border-bottom:1px solid rgba(88,166,255,.25);
+     padding:8px 24px;display:flex;align-items:center;gap:12px;">
+  <div class="spinner"></div>
+  <div style="flex:1;">
+    <span style="font-size:12px;font-weight:600;color:var(--accent);" id="ingest-banner-label">Importing…</span>
+    <div class="progress-bar" style="height:3px;margin-top:4px;width:300px;max-width:100%;">
+      <div id="ingest-banner-fill" class="progress-fill" style="width:5%;transition:width .8s;"></div>
+    </div>
+  </div>
+  <span id="ingest-banner-pct" style="font-size:11px;color:var(--text-secondary);min-width:40px;text-align:right;"></span>
+</div>
+<script>document.getElementById('ingest-banner').style.display='none';</script>
+
+<!-- ═══════════════════════════════════════════════════ IMPORT SELECTOR ═══ -->
+<div style="background:var(--bg-secondary);border-bottom:1px solid var(--border);padding:8px 24px;
+            display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+  <span style="font-size:12px;color:var(--text-secondary);">Dataset:</span>
+  <select id="import-select" onchange="onImportChange()" style="background:var(--bg-card);color:var(--text-primary);
+          border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-size:12px;min-width:260px;">
+    <option value="">All Imports (Combined View)</option>
+  </select>
+  <button onclick="loadImports()" style="background:transparent;color:var(--text-secondary);border:1px solid var(--border);
+          padding:4px 10px;border-radius:5px;font-size:11px;cursor:pointer;">↻ Refresh</button>
+  <span id="import-badge" style="font-size:11px;color:var(--text-secondary);"></span>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ MAIN TABS ═══ -->
+<div style="padding:0 24px;background:var(--bg-secondary);border-bottom:1px solid var(--border);
+            display:flex;gap:4px;overflow-x:auto;">
+  <button class="tab-btn active" onclick="switchTab('executive')">📊 Executive</button>
+  <button class="tab-btn" onclick="switchTab('soc')">🛡 SOC Technical</button>
+  <button class="tab-btn" onclick="switchTab('threat')">🎯 Threat Intel</button>
+  <button class="tab-btn" onclick="switchTab('iot')">🔧 IoT Product</button>
+  <button class="tab-btn" onclick="switchTab('research')">🔬 Research</button>
+</div>
+
+<!-- ═══════════════════════════════════════════════════ CONTENT AREA ═══ -->
+<main style="padding:24px;max-width:1600px;margin:0 auto;">
+
+<!-- ──────────────────────────── EXECUTIVE TAB ──────────────────────────── -->
+<div id="tab-executive" class="tab-panel active">
+  <div class="fade-in">
+    <!-- Stat cards row 1 -->
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:14px;margin-bottom:20px;">
+      <div class="stat-card blue">
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">TOTAL EVENTS</div>
+        <div id="stat-total" style="font-size:30px;font-weight:700;color:var(--accent);">—</div>
+      </div>
+      <div class="stat-card red">
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">UNIQUE ATTACKERS</div>
+        <div id="stat-ips" style="font-size:30px;font-weight:700;color:var(--red);">—</div>
+      </div>
+      <div class="stat-card orange">
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">COUNTRIES</div>
+        <div id="stat-countries" style="font-size:30px;font-weight:700;color:var(--orange);">—</div>
+      </div>
+      <div class="stat-card red">
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">CVE EXPLOITS</div>
+        <div id="stat-cves" style="font-size:30px;font-weight:700;color:var(--red);">—</div>
+      </div>
+      <div class="stat-card orange">
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">BOTNET CREDS</div>
+        <div id="stat-botnet" style="font-size:30px;font-weight:700;color:var(--orange);">—</div>
+      </div>
+      <div class="stat-card purple">
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">MALWARE DLs</div>
+        <div id="stat-malware" style="font-size:30px;font-weight:700;color:var(--purple);">—</div>
+      </div>
+      <div class="stat-card red">
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">CRITICAL EVENTS</div>
+        <div id="stat-critical" style="font-size:30px;font-weight:700;color:var(--red);">—</div>
+      </div>
+      <div class="stat-card green">
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:6px;">AVG THREAT SCORE</div>
+        <div id="stat-score" style="font-size:30px;font-weight:700;color:var(--green);">—</div>
+      </div>
+    </div>
+
+    <!-- Charts row -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Attack Timeline (Daily)</div>
+        <canvas id="chart-timeline" height="200"></canvas>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Service Breakdown</div>
+        <canvas id="chart-services" height="200"></canvas>
+      </div>
+    </div>
+
+    <!-- 3 columns: countries + top IPs + attack types -->
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Top Attacking Countries</div>
+        <div id="countries-list" style="max-height:320px;overflow-y:auto;"></div>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:13px;font-weight:600;color:var(--text-secondary);">Most Active IPs</span>
+          <input id="ip-search" oninput="filterIPs()" placeholder="🔍 Search IP / country…"
+                 style="background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);
+                        border-radius:5px;padding:3px 8px;font-size:11px;width:160px;"/>
+        </div>
+        <div id="ips-list" style="max-height:320px;overflow-y:auto;"></div>
+        <div id="ips-count" style="font-size:10px;color:var(--text-secondary);margin-top:4px;"></div>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Attack Type Distribution</div>
+        <canvas id="chart-attack-types" height="280"></canvas>
+      </div>
+    </div>
+
+    <!-- World attack origin map -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="font-size:13px;font-weight:600;color:var(--text-secondary);">🌍 Global Attack Origin Map</div>
+        <div style="display:flex;gap:12px;align-items:center;">
+          <span style="font-size:10px;color:var(--text-secondary);">Bubble size = attack volume · Scroll to zoom · Drag to pan</span>
+          <div style="display:flex;gap:6px;align-items:center;font-size:10px;color:var(--text-secondary);">
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#3fb950;"></span>&lt;1K
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#58a6ff;"></span>1K–10K
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#d29922;"></span>10K–100K
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#f0883e;"></span>100K–500K
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#f85149;"></span>500K+
+          </div>
+        </div>
+      </div>
+      <div id="chart-geomap" style="height:420px;width:100%;background:var(--bg-primary);border-radius:6px;">
+        <div id="map-loading" style="height:420px;display:flex;align-items:center;justify-content:center;color:var(--text-secondary);font-size:13px;">
+          <span>Loading world map…</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ──────────────────────────── SOC TECHNICAL TAB ──────────────────────── -->
+<div id="tab-soc" class="tab-panel">
+  <div class="fade-in">
+    <!-- Secondary stat row -->
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px;">
+      <div class="stat-card purple"><div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">TOR ATTACKERS</div>
+        <div id="soc-tor" style="font-size:26px;font-weight:700;color:var(--purple);">—</div></div>
+      <div class="stat-card blue"><div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">VPN ATTACKERS</div>
+        <div id="soc-vpn" style="font-size:26px;font-weight:700;color:var(--accent);">—</div></div>
+      <div class="stat-card orange"><div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">PROXY ATTACKERS</div>
+        <div id="soc-proxy" style="font-size:26px;font-weight:700;color:var(--orange);">—</div></div>
+      <div class="stat-card red"><div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">ANON %</div>
+        <div id="soc-anon" style="font-size:26px;font-weight:700;color:var(--red);">—</div></div>
+      <div class="stat-card green"><div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">DATE RANGE</div>
+        <div id="soc-range" style="font-size:11px;font-weight:600;color:var(--green);margin-top:4px;line-height:1.5;">—</div></div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Hourly Attack Pattern (UTC)</div>
+        <canvas id="chart-hourly" height="180"></canvas>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Port Heatmap (Top 20)</div>
+        <div id="port-heatmap" style="max-height:240px;overflow-y:auto;"></div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:13px;font-weight:600;color:var(--text-secondary);">Top Credential Pairs</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="cred-search" oninput="filterCreds()" placeholder="🔍 user / password…"
+                   style="background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);
+                          border-radius:5px;padding:3px 8px;font-size:11px;width:140px;"/>
+            <select id="cred-svc-filter" onchange="filterCreds()"
+                    style="background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border);
+                           border-radius:5px;padding:3px 6px;font-size:11px;">
+              <option value="">All Services</option>
+              <option>ssh</option><option>telnet</option><option>http</option><option>ftp</option>
+            </select>
+          </div>
+        </div>
+        <div id="creds-table" style="max-height:300px;overflow-y:auto;"></div>
+        <div id="creds-count" style="font-size:10px;color:var(--text-secondary);margin-top:4px;"></div>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">CVE Exploit Intelligence</div>
+        <div id="cve-list" style="max-height:300px;overflow-y:auto;"></div>
+      </div>
+    </div>
+
+    <!-- Events feed -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <span style="font-size:13px;font-weight:600;color:var(--text-secondary);">Live Events Feed</span>
+        <div style="display:flex;gap:8px;">
+          <select id="ev-filter-sev" onchange="loadEvents()" style="background:var(--bg-secondary);color:var(--text-primary);
+                  border:1px solid var(--border);border-radius:5px;padding:4px 8px;font-size:11px;">
+            <option value="">All Severity</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <select id="ev-filter-svc" onchange="loadEvents()" style="background:var(--bg-secondary);color:var(--text-primary);
+                  border:1px solid var(--border);border-radius:5px;padding:4px 8px;font-size:11px;">
+            <option value="">All Services</option>
+            <option>ssh</option><option>telnet</option><option>http</option>
+            <option>ftp</option><option>rtsp</option><option>onvif</option>
+            <option>mqtt</option><option>modbus</option><option>redis</option>
+            <option>docker</option><option>vnc</option>
+          </select>
+          <button onclick="loadEvents()" style="background:var(--bg-secondary);color:var(--text-secondary);
+                  border:1px solid var(--border);padding:4px 10px;border-radius:5px;font-size:11px;cursor:pointer;">↻</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead>
+            <tr style="background:var(--bg-secondary);">
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">Timestamp</th>
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">Attacker IP</th>
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">Country</th>
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">Service</th>
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">Attack Type</th>
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">Severity</th>
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">CVE</th>
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">Flags</th>
+              <th style="text-align:left;padding:8px;color:var(--text-secondary);font-weight:500;border-bottom:1px solid var(--border);">Score</th>
+            </tr>
+          </thead>
+          <tbody id="events-tbody"></tbody>
+        </table>
+        <div id="events-more" style="text-align:center;padding:10px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ──────────────────────────── THREAT INTEL TAB ───────────────────────── -->
+<div id="tab-threat" class="tab-panel">
+  <div class="fade-in">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Repeat Offenders (Multi-Source)</div>
+        <div id="repeat-offenders" style="max-height:320px;overflow-y:auto;"></div>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Credential Campaigns</div>
+        <div id="cred-campaigns" style="max-height:320px;overflow-y:auto;"></div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Malware Distribution Campaigns</div>
+        <div id="malware-campaigns" style="max-height:300px;overflow-y:auto;"></div>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Internet Scanner Profiles</div>
+        <div id="scanner-profiles" style="max-height:300px;overflow-y:auto;"></div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Top Usernames Attempted</div>
+        <canvas id="chart-usernames" height="240"></canvas>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Top Passwords Attempted</div>
+        <canvas id="chart-passwords" height="240"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ──────────────────────────── IoT PRODUCT TAB ────────────────────────── -->
+<div id="tab-iot" class="tab-panel">
+  <div class="fade-in">
+    <div style="margin-bottom:16px;" class="card">
+      <div style="font-size:15px;font-weight:600;margin-bottom:4px;">IoT Product Security Intelligence</div>
+      <div style="font-size:12px;color:var(--text-secondary);">
+        Evidence-backed recommendations derived from real attack telemetry.
+        Use this to inform secure-by-default IoT device design.
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:16px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Security Hardening Recommendations</div>
+        <div id="iot-recs"></div>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Protocol Risk Matrix</div>
+        <div id="risk-matrix" style="max-height:450px;overflow-y:auto;"></div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Malware Architecture Targets</div>
+        <canvas id="chart-arch" height="240"></canvas>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">IoT Service Attack Volume</div>
+        <canvas id="chart-iot-services" height="240"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ──────────────────────────── RESEARCH TAB ───────────────────────────── -->
+<div id="tab-research" class="tab-panel">
+  <div class="fade-in">
+    <div style="margin-bottom:16px;" class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div style="font-size:15px;font-weight:600;margin-bottom:4px;">Data Management & Multi-Source Research</div>
+          <div style="font-size:12px;color:var(--text-secondary);">Manage imported datasets. Delete removes the import and ALL its events permanently.</div>
+        </div>
+        <button onclick="deleteAllImports()" style="background:rgba(248,81,73,.12);color:var(--red);
+                border:1px solid rgba(248,81,73,.3);padding:6px 14px;border-radius:6px;
+                font-size:12px;font-weight:600;cursor:pointer;">
+          🗑 Delete All Data
+        </button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <span style="font-size:13px;font-weight:600;color:var(--text-secondary);">Imported Datasets</span>
+        <button onclick="loadResearch()" style="background:transparent;color:var(--text-secondary);
+                border:1px solid var(--border);padding:3px 10px;border-radius:5px;font-size:11px;cursor:pointer;">↻ Refresh</button>
+      </div>
+      <div id="research-table" style="overflow-x:auto;"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Events per Import Source</div>
+        <canvas id="chart-sources" height="260"></canvas>
+      </div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">ASN / ISP Intelligence</div>
+        <div id="asn-list" style="max-height:280px;overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</main>
+
+<!-- ═══════════════════════════════════════════════ UPLOAD MODAL ══════════ -->
+<div id="upload-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);
+     z-index:100;align-items:center;justify-content:center;" onclick="closeUpload(event)">
+  <div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:12px;
+              padding:28px;width:580px;max-width:95vw;" onclick="event.stopPropagation()">
+
+    <!-- Header -->
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+      <div>
+        <div style="font-size:16px;font-weight:700;">Import Honeypot Logs</div>
+        <div style="font-size:12px;color:var(--text-secondary);">SQLite DB · Cowrie JSON · CSV · Nginx Logs · Generic JSON</div>
+      </div>
+      <button onclick="closeUpload()" style="background:none;border:none;color:var(--text-secondary);font-size:20px;cursor:pointer;">✕</button>
+    </div>
+
+    <!-- Mode toggle -->
+    <div style="display:flex;gap:0;margin-bottom:18px;border:1px solid var(--border);border-radius:7px;overflow:hidden;">
+      <button id="mode-upload-btn" onclick="setImportMode('upload')"
+              style="flex:1;padding:8px;font-size:12px;font-weight:600;border:none;cursor:pointer;
+                     background:var(--accent);color:#fff;">
+        ↑ Upload File
+      </button>
+      <button id="mode-path-btn" onclick="setImportMode('path')"
+              style="flex:1;padding:8px;font-size:12px;font-weight:600;border:none;cursor:pointer;
+                     background:var(--bg-card);color:var(--text-secondary);">
+        📂 Local Path <span style="font-size:10px;opacity:.7;">(recommended for large files)</span>
+      </button>
+      <button id="mode-folder-btn" onclick="setImportMode('folder')"
+              style="flex:1;padding:8px;font-size:12px;font-weight:600;border:none;cursor:pointer;
+                     background:var(--bg-card);color:var(--text-secondary);">
+        📁 Import Folder
+      </button>
+    </div>
+
+    <!-- ── Upload mode ── -->
+    <div id="mode-upload">
+      <div class="upload-zone" id="drop-zone" onclick="document.getElementById('file-input').click()"
+           ondragover="event.preventDefault();this.classList.add('drag')"
+           ondragleave="this.classList.remove('drag')"
+           ondrop="handleDrop(event)">
+        <div style="font-size:36px;margin-bottom:8px;">📁</div>
+        <div style="font-size:14px;font-weight:600;margin-bottom:4px;">Drop file here or click to browse</div>
+        <div style="font-size:11px;color:var(--text-secondary);">Supports: .db .json .jsonl .csv .log .txt · No size limit</div>
+        <input id="file-input" type="file" style="display:none" accept=".db,.json,.jsonl,.csv,.log,.txt,.ndjson"
+               onchange="handleFileSelect(this.files[0])"/>
+      </div>
+      <div id="upload-file-info" style="display:none;margin-top:10px;padding:8px 12px;
+           background:var(--bg-card);border-radius:6px;border:1px solid var(--border);">
+        <div style="display:flex;justify-content:space-between;">
+          <span id="upload-filename" style="font-size:13px;font-weight:600;"></span>
+          <span id="upload-filesize" style="font-size:11px;color:var(--text-secondary);"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Local path mode ── -->
+    <div id="mode-path" style="display:none;">
+      <div style="background:rgba(88,166,255,.07);border:1px solid rgba(88,166,255,.2);border-radius:8px;
+                  padding:12px 14px;margin-bottom:12px;">
+        <div style="font-size:12px;font-weight:600;color:var(--accent);margin-bottom:4px;">
+          ⚡ Instant import — no file transfer needed
+        </div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:8px;">
+          SQLite databases use bulk ATTACH import — orders of magnitude faster than row-by-row.
+        </div>
+        <!-- Quick-pick shortcuts for known paths -->
+        <div style="font-size:10px;color:var(--text-secondary);margin-bottom:4px;">Quick pick:</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;" id="quick-paths">
+          <button onclick="setQuickPath('/Users/mdalmarufmia/Documents/logs/1/honeypot_logs.db')"
+                  style="background:var(--bg-card);color:var(--accent);border:1px solid rgba(88,166,255,.3);
+                         padding:3px 8px;border-radius:4px;font-size:10px;cursor:pointer;font-family:monospace;">
+            logs/1/honeypot_logs.db
+          </button>
+          <button onclick="setQuickPath('/Users/mdalmarufmia/Documents/logs/honeypot_data/honeypot.db')"
+                  style="background:var(--bg-card);color:var(--accent);border:1px solid rgba(88,166,255,.3);
+                         padding:3px 8px;border-radius:4px;font-size:10px;cursor:pointer;font-family:monospace;">
+            honeypot_data/honeypot.db
+          </button>
+        </div>
+      </div>
+      <div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">File Path</div>
+      <input id="local-path-input" placeholder="/Users/mdalmarufmia/Documents/logs/1/honeypot_logs.db"
+             style="background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border);
+                    border-radius:6px;padding:9px 12px;font-size:12px;font-family:monospace;
+                    width:100%;box-sizing:border-box;" oninput="validateLocalPath()"/>
+      <div id="path-hint" style="font-size:10px;color:var(--text-secondary);margin-top:5px;"></div>
+    </div>
+
+    <!-- ── Folder mode ── -->
+    <div id="mode-folder" style="display:none;">
+      <div style="background:rgba(63,185,80,.07);border:1px solid rgba(63,185,80,.2);border-radius:8px;
+                  padding:12px 14px;margin-bottom:12px;">
+        <div style="font-size:12px;font-weight:600;color:var(--green);margin-bottom:4px;">
+          📂 Import all log files from a folder at once
+        </div>
+        <div style="font-size:11px;color:var(--text-secondary);">
+          Scans recursively. Queues every .db .json .csv .log file found.
+        </div>
+      </div>
+      <div style="font-size:11px;color:var(--text-secondary);margin-bottom:5px;">Folder Path</div>
+      <input id="folder-path-input" placeholder="/Users/mdalmarufmia/Documents/logs/1"
+             style="background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border);
+                    border-radius:6px;padding:9px 12px;font-size:12px;font-family:monospace;
+                    width:100%;box-sizing:border-box;"/>
+    </div>
+
+    <!-- Shared metadata -->
+    <div style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+      <div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:4px;">Server Name</div>
+        <input id="upload-server" placeholder="e.g. honeypot-sg-1" style="background:var(--bg-card);color:var(--text-primary);
+               border:1px solid var(--border);border-radius:5px;padding:7px 10px;font-size:12px;width:100%;box-sizing:border-box;"/>
+      </div>
+      <div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:4px;">Cloud Provider</div>
+        <select id="upload-provider" style="background:var(--bg-card);color:var(--text-primary);
+                border:1px solid var(--border);border-radius:5px;padding:7px 10px;font-size:12px;width:100%;">
+          <option value="">Unknown</option>
+          <option>AWS</option><option>GCP</option><option>Azure</option>
+          <option>DigitalOcean</option><option>Vultr</option><option>Hetzner</option>
+          <option>Linode</option><option>OVHcloud</option>
+        </select>
+      </div>
+      <div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-bottom:4px;">Region</div>
+        <input id="upload-region" placeholder="e.g. ap-southeast-1" style="background:var(--bg-card);color:var(--text-primary);
+               border:1px solid var(--border);border-radius:5px;padding:7px 10px;font-size:12px;width:100%;box-sizing:border-box;"/>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div id="upload-progress" style="display:none;margin-top:14px;">
+      <div class="progress-bar"><div id="upload-progress-fill" class="progress-fill" style="width:0%"></div></div>
+      <div id="upload-status" style="font-size:11px;color:var(--text-secondary);margin-top:6px;text-align:center;"></div>
+    </div>
+
+    <!-- Buttons -->
+    <div style="margin-top:16px;display:flex;gap:10px;justify-content:flex-end;">
+      <button onclick="closeUpload()" style="background:var(--bg-card);color:var(--text-secondary);
+              border:1px solid var(--border);padding:8px 18px;border-radius:6px;font-size:13px;cursor:pointer;">Cancel</button>
+      <button id="upload-btn" onclick="startImport()" disabled style="background:var(--accent);color:#fff;
+              border:none;padding:8px 22px;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer;opacity:.5;">
+        Import & Analyse
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════ SCRIPTS ═══════ -->
+<script>
+const API = '';   // same origin
+let currentImport = '';
+let charts = {};
+let eventsOffset = 0;
+
+// ── Tabs ─────────────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach((b,i) => {
+    const tabs = ['executive','soc','threat','iot','research'];
+    b.classList.toggle('active', tabs[i] === name);
+  });
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  refreshTab(name);
+}
+
+async function refreshTab(name) {
+  if (name==='executive') {
+    await Promise.all([loadOverview(), loadTimeline(), loadCountries(), loadTopIPs(), loadServices(), loadAttackTypes()]);
+    loadGeoMap();  // async — loads map data in background, doesn't block stats
+  }
+  else if (name==='soc')  { await loadOverview(); await loadHourly(); await loadPorts(); await loadCreds(); await loadCVEs(); await loadEvents(); }
+  else if (name==='threat'){ await loadCampaigns(); await loadUsernames(); await loadPasswords(); }
+  else if (name==='iot')  { await loadIoT(); }
+  else if (name==='research'){ await loadResearch(); }
+}
+
+// ── API helpers ───────────────────────────────────────────────────────────────
+async function apiFetch(path) {
+  const sep = path.includes('?') ? '&' : '?';
+  const extra = currentImport ? `${sep}import_id=${currentImport}` : '';
+  const res = await fetch(API + path + extra);
+  if (!res.ok) throw new Error(`${res.status}`);
+  return res.json();
+}
+
+function fmt(n) {
+  if (n == null || n === '—') return '—';
+  return Number(n).toLocaleString();
+}
+
+// ── Health check ─────────────────────────────────────────────────────────────
+async function checkHealth() {
+  try {
+    const h = await fetch(API+'/api/health').then(r=>r.json());
+    document.getElementById('health-dot').style.background = '#3fb950';
+    document.getElementById('health-text').textContent = 'Connected';
+    document.getElementById('total-events-badge').textContent = `${fmt(h.total_events)} events`;
+    await loadImports();
+  } catch {
+    document.getElementById('health-dot').style.background = '#f85149';
+    document.getElementById('health-text').textContent = 'Offline';
+  }
+}
+
+// ── Overview stats ────────────────────────────────────────────────────────────
+async function loadOverview() {
+  try {
+    const d = await apiFetch('/api/overview');
+    document.getElementById('stat-total').textContent    = fmt(d.total_events);
+    document.getElementById('stat-ips').textContent      = fmt(d.unique_ips);
+    document.getElementById('stat-countries').textContent= fmt(d.countries);
+    document.getElementById('stat-cves').textContent     = fmt(d.cve_events);
+    document.getElementById('stat-botnet').textContent   = fmt(d.botnet_creds);
+    document.getElementById('stat-malware').textContent  = fmt(d.malware_downloads);
+    document.getElementById('stat-critical').textContent = fmt(d.critical_events);
+    document.getElementById('stat-score').textContent    = (d.avg_threat_score||0).toFixed(1);
+    // SOC extras
+    if(document.getElementById('soc-tor')) {
+      document.getElementById('soc-tor').textContent   = fmt(d.tor_attackers);
+      document.getElementById('soc-vpn').textContent   = fmt(d.vpn_attackers);
+      document.getElementById('soc-proxy').textContent = fmt(d.proxy_attackers);
+      document.getElementById('soc-anon').textContent  = (d.anon_pct||0)+'%';
+      document.getElementById('soc-range').innerHTML   =
+        `${(d.first_seen||'?').slice(0,10)}<br>→ ${(d.last_seen||'?').slice(0,10)}`;
+    }
+  } catch(e) { console.error('Overview error', e); }
+}
+
+// ── Timeline chart ────────────────────────────────────────────────────────────
+async function loadTimeline() {
+  try {
+    const data = await apiFetch('/api/timeline/daily');
+    const labels = data.map(r=>r.day||r.bucket||'');
+    const events = data.map(r=>r.events||0);
+    const highs  = data.map(r=>r.high_sev||0);
+    if (charts.timeline) charts.timeline.destroy();
+    charts.timeline = new Chart(document.getElementById('chart-timeline').getContext('2d'), {
+      type:'line',
+      data:{
+        labels,
+        datasets:[
+          {label:'All Events',data:events,borderColor:'#58a6ff',backgroundColor:'rgba(88,166,255,.1)',fill:true,tension:.3,pointRadius:2},
+          {label:'High/Critical',data:highs,borderColor:'#f85149',backgroundColor:'rgba(248,81,73,.08)',fill:true,tension:.3,pointRadius:2}
+        ]
+      },
+      options:{responsive:true,plugins:{legend:{labels:{color:'#8b949e',font:{size:11}}}},
+               scales:{x:{ticks:{color:'#8b949e',font:{size:10},maxTicksLimit:10},grid:{color:'#21262d'}},
+                       y:{ticks:{color:'#8b949e'},grid:{color:'#21262d'}}}}
+    });
+  } catch(e) { console.error('Timeline error', e); }
+}
+
+// ── Services chart ────────────────────────────────────────────────────────────
+async function loadServices() {
+  try {
+    const data = await apiFetch('/api/stats/services');
+    const top = data.slice(0,12);
+    if (charts.services) charts.services.destroy();
+    charts.services = new Chart(document.getElementById('chart-services').getContext('2d'), {
+      type:'bar',
+      data:{
+        labels: top.map(r=>r.service||'?'),
+        datasets:[{
+          label:'Events',
+          data: top.map(r=>r.events||0),
+          backgroundColor: top.map((_,i)=>`hsl(${210+i*15},80%,55%)`),
+          borderRadius:4
+        }]
+      },
+      options:{responsive:true,indexAxis:'y',
+               plugins:{legend:{display:false}},
+               scales:{x:{ticks:{color:'#8b949e'},grid:{color:'#21262d'}},
+                       y:{ticks:{color:'#8b949e',font:{size:11}},grid:{display:false}}}}
+    });
+
+    // IoT services chart
+    if(document.getElementById('chart-iot-services')) {
+      const iotSvcs = ['telnet','ssh','rtsp','onvif','mqtt','modbus','coap','tr069','adb','ftp','tftp'];
+      const iotData = data.filter(r => iotSvcs.includes((r.service||'').toLowerCase()));
+      if(charts.iotServices) charts.iotServices.destroy();
+      charts.iotServices = new Chart(document.getElementById('chart-iot-services').getContext('2d'), {
+        type:'doughnut',
+        data:{
+          labels: iotData.map(r=>r.service),
+          datasets:[{data:iotData.map(r=>r.events),backgroundColor:['#f85149','#f0883e','#d29922','#3fb950','#58a6ff','#bc8cff','#ff7b72','#ffa657','#a5d6ff','#7ee787','#e2c5ff']}]
+        },
+        options:{responsive:true,plugins:{legend:{labels:{color:'#8b949e',font:{size:10}}}}}
+      });
+    }
+  } catch(e) { console.error('Services error', e); }
+}
+
+// ── Countries list ────────────────────────────────────────────────────────────
+async function loadCountries() {
+  try {
+    const data = await apiFetch('/api/geo/countries');
+    const max = data[0]?.events||1;
+    const el = document.getElementById('countries-list');
+    el.innerHTML = data.slice(0,20).map(c=>`
+      <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:12px;font-weight:600;">${c.country||'Unknown'}</div>
+          <div style="height:3px;background:var(--border);border-radius:2px;margin-top:3px;">
+            <div style="height:3px;background:var(--accent);border-radius:2px;width:${Math.round(c.events/max*100)}%;"></div>
+          </div>
+        </div>
+        <div style="text-align:right;font-size:11px;color:var(--text-secondary);">${fmt(c.events)}</div>
+        <div style="font-size:10px;color:var(--text-secondary);">${fmt(c.unique_ips)} IPs</div>
+      </div>`).join('');
+  } catch(e) { console.error('Countries error', e); }
+}
+
+// ── Top IPs list ───────────────────────────────────────────────────────────────
+let _allIPs = [];
+async function loadTopIPs() {
+  try {
+    _allIPs = await apiFetch('/api/attackers/top-ips?limit=2000');
+    filterIPs();
+  } catch(e) { console.error('IPs error', e); }
+}
+function filterIPs() {
+  const q = (document.getElementById('ip-search')?.value||'').toLowerCase();
+  const rows = q ? _allIPs.filter(ip =>
+    (ip.attacker_ip||'').includes(q) ||
+    (ip.country||'').toLowerCase().includes(q) ||
+    (ip.isp||'').toLowerCase().includes(q)
+  ) : _allIPs;
+  const el = document.getElementById('ips-list');
+  el.innerHTML = rows.slice(0, 500).map(ip=>`
+    <div class="table-row" style="display:grid;grid-template-columns:1fr auto auto;gap:6px;padding:5px 2px;border-bottom:1px solid var(--border);align-items:center;">
+      <div>
+        <div style="font-size:11px;font-weight:600;font-family:monospace;">${ip.attacker_ip}</div>
+        <div style="font-size:10px;color:var(--text-secondary);">${ip.country||'?'} · ${ip.isp||'?'}</div>
+      </div>
+      <div style="font-size:11px;font-weight:700;color:var(--accent);">${fmt(ip.events)}</div>
+      <div style="display:flex;gap:3px;">
+        ${ip.is_botnet?'<span class="sev-badge sev-critical" style="font-size:9px;">BOT</span>':''}
+        ${ip.is_tor?'<span class="sev-badge sev-medium" style="font-size:9px;">TOR</span>':''}
+      </div>
+    </div>`).join('');
+  const cnt = document.getElementById('ips-count');
+  if (cnt) cnt.textContent = rows.length < _allIPs.length
+    ? `Showing ${rows.length} of ${_allIPs.length} IPs`
+    : `${_allIPs.length} IPs total`;
+}
+
+// ── Attack types chart ─────────────────────────────────────────────────────────
+async function loadAttackTypes() {
+  try {
+    const data = await apiFetch('/api/stats/attack-types');
+    const top = data.slice(0,10);
+    if(charts.attackTypes) charts.attackTypes.destroy();
+    charts.attackTypes = new Chart(document.getElementById('chart-attack-types').getContext('2d'), {
+      type:'doughnut',
+      data:{
+        labels:top.map(r=>(r.attack_type||'unknown').replace(/_/g,' ')),
+        datasets:[{data:top.map(r=>r.events),
+          backgroundColor:['#58a6ff','#f85149','#f0883e','#d29922','#3fb950','#bc8cff','#ff7b72','#ffa657','#7ee787','#a5d6ff']}]
+      },
+      options:{responsive:true,plugins:{legend:{labels:{color:'#8b949e',font:{size:10}}}}}
+    });
+  } catch(e) { console.error('Attack types error', e); }
+}
+
+// ── Hourly heatmap ────────────────────────────────────────────────────────────
+async function loadHourly() {
+  try {
+    const data = await apiFetch('/api/timeline/hourly');
+    const labels = Array.from({length:24},(_,i)=>`${String(i).padStart(2,'0')}:00`);
+    if(charts.hourly) charts.hourly.destroy();
+    charts.hourly = new Chart(document.getElementById('chart-hourly').getContext('2d'), {
+      type:'bar',
+      data:{
+        labels,
+        datasets:[{label:'Attacks',data:data,
+          backgroundColor:data.map(v=>{
+            const max=Math.max(...data,1);
+            const pct=v/max;
+            return `rgba(248,${Math.round(81+81*(1-pct))},73,${0.4+pct*0.6})`;
+          }),borderRadius:3}]
+      },
+      options:{responsive:true,plugins:{legend:{display:false}},
+               scales:{x:{ticks:{color:'#8b949e',font:{size:9}},grid:{color:'#21262d'}},
+                       y:{ticks:{color:'#8b949e'},grid:{color:'#21262d'}}}}
+    });
+  } catch(e) { console.error('Hourly error', e); }
+}
+
+// ── Port heatmap ──────────────────────────────────────────────────────────────
+async function loadPorts() {
+  try {
+    const data = await apiFetch('/api/stats/ports');
+    const el = document.getElementById('port-heatmap');
+    const max = data[0]?.events||1;
+    el.innerHTML = data.slice(0,20).map(p=>`
+      <div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);">
+        <div style="font-family:monospace;font-size:12px;font-weight:700;color:var(--accent);min-width:50px;">${p.dest_port||'?'}</div>
+        <div style="font-size:11px;color:var(--text-secondary);min-width:60px;">${p.service||'?'}</div>
+        <div style="flex:1;height:6px;background:var(--border);border-radius:3px;">
+          <div style="height:6px;background:var(--red);border-radius:3px;width:${Math.round(p.events/max*100)}%;"></div>
+        </div>
+        <div style="font-size:11px;min-width:50px;text-align:right;">${fmt(p.events)}</div>
+      </div>`).join('');
+  } catch(e) { console.error('Ports error', e); }
+}
+
+// ── Credentials table ─────────────────────────────────────────────────────────
+let _allCreds = [];
+async function loadCreds() {
+  try {
+    _allCreds = await apiFetch('/api/attackers/credentials?limit=50000');
+    filterCreds();
+  } catch(e) { console.error('Creds error', e); }
+}
+function filterCreds() {
+  const q  = (document.getElementById('cred-search')?.value||'').toLowerCase();
+  const sv = (document.getElementById('cred-svc-filter')?.value||'').toLowerCase();
+  const rows = _allCreds.filter(c => {
+    if (sv && (c.service||'').toLowerCase() !== sv) return false;
+    if (!q) return true;
+    return (c.username_attempted||'').toLowerCase().includes(q) ||
+           (c.password_attempted||'').toLowerCase().includes(q);
+  });
+  const el = document.getElementById('creds-table');
+  const shown = rows.slice(0, 1000);
+  el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:11px;">
+    <thead><tr style="background:var(--bg-secondary);">
+      <th style="text-align:left;padding:6px;color:var(--text-secondary);border-bottom:1px solid var(--border);">Username</th>
+      <th style="text-align:left;padding:6px;color:var(--text-secondary);border-bottom:1px solid var(--border);">Password</th>
+      <th style="text-align:left;padding:6px;color:var(--text-secondary);border-bottom:1px solid var(--border);">Service</th>
+      <th style="text-align:right;padding:6px;color:var(--text-secondary);border-bottom:1px solid var(--border);">Attempts</th>
+      <th style="text-align:center;padding:6px;color:var(--text-secondary);border-bottom:1px solid var(--border);">Botnet</th>
+    </tr></thead>
+    <tbody>
+    ${shown.map(c=>`<tr class="table-row">
+      <td style="padding:5px 6px;font-family:monospace;">${c.username_attempted||''}</td>
+      <td style="padding:5px 6px;font-family:monospace;color:var(--red);">${c.password_attempted||''}</td>
+      <td style="padding:5px 6px;color:var(--text-secondary);">${(c.service||'').toUpperCase()}</td>
+      <td style="padding:5px 6px;text-align:right;font-weight:600;">${fmt(c.attempts)}</td>
+      <td style="padding:5px 6px;text-align:center;">${c.is_botnet?'<span class="sev-badge sev-critical" style="font-size:9px;">BOT</span>':''}</td>
+    </tr>`).join('')}
+    </tbody></table>`;
+  const cnt = document.getElementById('creds-count');
+  if (cnt) cnt.textContent = rows.length > shown.length
+    ? `Showing ${shown.length} of ${rows.length} matches (${_allCreds.length} total)`
+    : `${rows.length} credential pairs`;
+}
+
+// ── CVE list ──────────────────────────────────────────────────────────────────
+async function loadCVEs() {
+  try {
+    const data = await apiFetch('/api/cve/stats');
+    const el = document.getElementById('cve-list');
+    if (!data.length) { el.innerHTML = '<div style="color:var(--text-secondary);font-size:12px;text-align:center;padding:20px;">No CVE exploits detected</div>'; return; }
+    el.innerHTML = data.map(c=>`
+      <div style="padding:8px;border:1px solid var(--border);border-radius:6px;margin-bottom:8px;background:var(--bg-secondary);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+          <span style="font-size:12px;font-weight:700;color:var(--red);">${c.cve_id}</span>
+          <span class="sev-badge sev-${c.severity||'high'}">${c.severity||'high'}</span>
+        </div>
+        <div style="font-size:11px;color:var(--text-secondary);">${c.cve_name||''}</div>
+        <div style="font-size:10px;color:var(--text-secondary);margin-top:3px;">${fmt(c.events)} events · ${fmt(c.unique_ips)} IPs · ${c.service||'?'}</div>
+      </div>`).join('');
+  } catch(e) { console.error('CVE error', e); }
+}
+
+// ── Events feed ───────────────────────────────────────────────────────────────
+async function loadEvents(append=false) {
+  if (!append) eventsOffset = 0;
+  const sev = document.getElementById('ev-filter-sev')?.value||'';
+  const svc = document.getElementById('ev-filter-svc')?.value||'';
+  try {
+    const sep = currentImport?`?import_id=${currentImport}&`:'?';
+    const url = `/api/events${sep}limit=100&offset=${eventsOffset}`
+              + (sev?`&severity=${sev}`:'')
+              + (svc?`&service=${svc}`:'');
+    const data = await fetch(API+url).then(r=>r.json());
+    const tbody = document.getElementById('events-tbody');
+    if (!append) tbody.innerHTML='';
+
+    const sevMap = {critical:'sev-critical',high:'sev-high',medium:'sev-medium',low:'sev-low'};
+    tbody.innerHTML += data.rows.map(ev=>`
+      <tr class="table-row" style="border-bottom:1px solid var(--border);">
+        <td style="padding:6px 8px;font-size:11px;color:var(--text-secondary);white-space:nowrap;">${(ev.timestamp||'').slice(0,16)}</td>
+        <td style="padding:6px 8px;font-size:11px;font-family:monospace;">${ev.attacker_ip||''}</td>
+        <td style="padding:6px 8px;font-size:11px;color:var(--text-secondary);">${ev.country||'?'}</td>
+        <td style="padding:6px 8px;font-size:11px;"><span style="background:var(--bg-secondary);padding:2px 6px;border-radius:4px;">${(ev.service||'?').toUpperCase()}</span></td>
+        <td style="padding:6px 8px;font-size:11px;color:var(--text-secondary);">${(ev.attack_type||'').replace(/_/g,' ')}</td>
+        <td style="padding:6px 8px;"><span class="sev-badge ${sevMap[ev.severity]||'sev-low'}">${ev.severity||'low'}</span></td>
+        <td style="padding:6px 8px;font-size:11px;color:var(--red);">${ev.cve_id||''}</td>
+        <td style="padding:6px 8px;font-size:10px;display:flex;gap:3px;">
+          ${ev.is_botnet_cred?'<span style="color:var(--orange);">BOT</span>':''}
+          ${ev.tor_detected?'<span style="color:var(--purple);">TOR</span>':''}
+          ${ev.vpn_detected?'<span style="color:var(--accent);">VPN</span>':''}
+        </td>
+        <td style="padding:6px 8px;font-size:11px;font-weight:700;color:${(ev.threat_score||0)>70?'var(--red)':(ev.threat_score||0)>40?'var(--orange)':'var(--green)'};">${ev.threat_score||0}</td>
+      </tr>`).join('');
+
+    eventsOffset += data.rows.length;
+    const more = document.getElementById('events-more');
+    if (data.total > eventsOffset) {
+      more.innerHTML=`<button onclick="loadEvents(true)" style="background:var(--bg-card);color:var(--accent);border:1px solid var(--border);padding:6px 16px;border-radius:5px;font-size:12px;cursor:pointer;">Load more (${fmt(data.total - eventsOffset)} remaining)</button>`;
+    } else {
+      more.innerHTML = `<span style="font-size:11px;color:var(--text-secondary);">${fmt(data.total)} total events</span>`;
+    }
+  } catch(e) { console.error('Events error', e); }
+}
+
+// ── Campaigns / Threat intel ──────────────────────────────────────────────────
+async function loadCampaigns() {
+  try {
+    const data = await apiFetch('/api/campaigns/summary');
+
+    // Repeat offenders
+    const el1 = document.getElementById('repeat-offenders');
+    const ro = data.repeat_offenders||[];
+    el1.innerHTML = ro.length
+      ? ro.slice(0,10).map(r=>`
+          <div style="padding:7px 0;border-bottom:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;">
+              <span style="font-size:11px;font-family:monospace;font-weight:600;">${r.attacker_ip}</span>
+              <span class="sev-badge sev-critical" style="font-size:9px;">${r.source_count} sources</span>
+            </div>
+            <div style="font-size:10px;color:var(--text-secondary);">${r.country||'?'} · ${fmt(r.total_events)} events · ${r.services_targeted} services</div>
+          </div>`).join('')
+      : '<div style="color:var(--text-secondary);font-size:12px;text-align:center;padding:20px;">No cross-source repeat offenders detected<br><small>Import multiple files to enable this analysis</small></div>';
+
+    // Cred campaigns
+    const el2 = document.getElementById('cred-campaigns');
+    const cc = data.credential_campaigns||[];
+    el2.innerHTML = cc.length
+      ? cc.slice(0,10).map(c=>`
+          <div style="padding:7px 0;border-bottom:1px solid var(--border);">
+            <div style="display:flex;gap:8px;align-items:center;">
+              <code style="font-size:11px;color:var(--accent);">${c.username_attempted||''}</code>
+              <span style="color:var(--text-secondary);">/</span>
+              <code style="font-size:11px;color:var(--red);">${c.password_attempted||''}</code>
+              <span style="font-size:10px;color:var(--text-secondary);">(${(c.service||'').toUpperCase()})</span>
+            </div>
+            <div style="font-size:10px;color:var(--text-secondary);">${fmt(c.unique_ips)} IPs · ${fmt(c.attempts)} attempts</div>
+          </div>`).join('')
+      : '<div style="color:var(--text-secondary);font-size:12px;text-align:center;padding:20px;">No campaigns with ≥3 IPs detected</div>';
+
+    // Malware campaigns
+    const el3 = document.getElementById('malware-campaigns');
+    const mc = data.malware_campaigns||[];
+    el3.innerHTML = mc.length
+      ? mc.slice(0,8).map(m=>`
+          <div style="padding:7px 0;border-bottom:1px solid var(--border);">
+            <div style="font-size:11px;font-family:monospace;word-break:break-all;color:var(--red);">${(m.malware_url||'').slice(0,80)}</div>
+            <div style="font-size:10px;color:var(--text-secondary);">${m.architecture||'?'} · ${fmt(m.unique_downloaders)} downloaders · ${fmt(m.download_attempts)} attempts</div>
+          </div>`).join('')
+      : '<div style="color:var(--text-secondary);font-size:12px;text-align:center;padding:20px;">No malware campaigns detected</div>';
+
+    // Scanner profiles
+    const el4 = document.getElementById('scanner-profiles');
+    const sp = data.scanner_profiles||[];
+    el4.innerHTML = sp.length
+      ? sp.slice(0,8).map(s=>`
+          <div style="padding:6px 0;border-bottom:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:11px;font-family:monospace;">${s.attacker_ip}</span>
+              <span style="font-size:10px;color:var(--text-secondary);">${s.services_scanned} svcs / ${s.ports_scanned} ports</span>
+            </div>
+            <div style="font-size:10px;color:var(--text-secondary);">${s.country||'?'} · ${s.isp||s.asn||'?'}</div>
+          </div>`).join('')
+      : '<div style="color:var(--text-secondary);font-size:12px;text-align:center;padding:20px;">No multi-service scanners detected</div>';
+
+  } catch(e) { console.error('Campaigns error', e); }
+}
+
+// ── Credential charts ─────────────────────────────────────────────────────────
+async function loadUsernames() {
+  try {
+    const data = await apiFetch('/api/attackers/usernames');
+    const top = data.slice(0,15);
+    if(charts.usernames) charts.usernames.destroy();
+    charts.usernames = new Chart(document.getElementById('chart-usernames').getContext('2d'), {
+      type:'bar',
+      data:{labels:top.map(r=>r.username_attempted||'(blank)'),
+            datasets:[{label:'Attempts',data:top.map(r=>r.cnt),backgroundColor:'#58a6ff',borderRadius:3}]},
+      options:{responsive:true,indexAxis:'y',plugins:{legend:{display:false}},
+               scales:{x:{ticks:{color:'#8b949e'},grid:{color:'#21262d'}},y:{ticks:{color:'#e6edf3',font:{size:11}},grid:{display:false}}}}
+    });
+  } catch(e) {}
+}
+
+async function loadPasswords() {
+  try {
+    const data = await apiFetch('/api/attackers/passwords');
+    const top = data.slice(0,15);
+    if(charts.passwords) charts.passwords.destroy();
+    charts.passwords = new Chart(document.getElementById('chart-passwords').getContext('2d'), {
+      type:'bar',
+      data:{labels:top.map(r=>r.password_attempted||'(blank)'),
+            datasets:[{label:'Attempts',data:top.map(r=>r.cnt),backgroundColor:'#f85149',borderRadius:3}]},
+      options:{responsive:true,indexAxis:'y',plugins:{legend:{display:false}},
+               scales:{x:{ticks:{color:'#8b949e'},grid:{color:'#21262d'}},y:{ticks:{color:'#e6edf3',font:{size:11}},grid:{display:false}}}}
+    });
+  } catch(e) {}
+}
+
+// ── IoT tab ───────────────────────────────────────────────────────────────────
+async function loadIoT() {
+  try {
+    const [recs, matrix, archs] = await Promise.all([
+      apiFetch('/api/iot/recommendations'),
+      apiFetch('/api/iot/risk-matrix'),
+      apiFetch('/api/iot/architectures'),
+    ]);
+
+    // Recommendations
+    const el = document.getElementById('iot-recs');
+    el.innerHTML = recs.map(r=>`
+      <div class="rec-card rec-${r.severity}">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:12px;font-weight:700;">${r.id} — ${r.title}</span>
+          <span class="sev-badge sev-${r.severity}">${r.severity}</span>
+        </div>
+        <div style="font-size:11px;color:var(--text-secondary);line-height:1.5;margin-bottom:6px;">${r.description}</div>
+        <div style="font-size:11px;color:var(--green);font-style:italic;">✓ Fix: ${r.fix||''}</div>
+      </div>`).join('');
+
+    // Risk matrix
+    const el2 = document.getElementById('risk-matrix');
+    el2.innerHTML = matrix.map(m=>`
+      <div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);align-items:start;">
+        <span class="sev-badge sev-${m.risk_level}" style="font-size:9px;white-space:nowrap;">${m.risk_level}</span>
+        <div>
+          <div style="font-size:11px;font-weight:600;">${m.label}</div>
+          <div style="font-size:10px;color:var(--text-secondary);">${m.reason}</div>
+        </div>
+        <div style="font-size:11px;font-weight:700;text-align:right;color:var(--accent);">${fmt(m.events)}</div>
+      </div>`).join('');
+
+    // Architecture chart
+    if (archs.length && document.getElementById('chart-arch')) {
+      if(charts.arch) charts.arch.destroy();
+      charts.arch = new Chart(document.getElementById('chart-arch').getContext('2d'), {
+        type:'polarArea',
+        data:{labels:archs.map(a=>a.architecture),
+              datasets:[{data:archs.map(a=>a.cnt),
+                backgroundColor:['#f85149','#f0883e','#d29922','#3fb950','#58a6ff','#bc8cff','#ff7b72','#ffa657']}]},
+        options:{responsive:true,plugins:{legend:{labels:{color:'#8b949e',font:{size:11}}}}}
+      });
+    }
+  } catch(e) { console.error('IoT error', e); }
+}
+
+// ── Research tab ──────────────────────────────────────────────────────────────
+async function loadResearch() {
+  try {
+    const [comparison, asns] = await Promise.all([
+      fetch(API+'/api/research/compare').then(r=>r.json()),
+      apiFetch('/api/geo/asns?limit=15'),
+    ]);
+
+    // Comparison table with delete buttons
+    const el = document.getElementById('research-table');
+    if (comparison.length) {
+      el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:11px;">
+        <thead><tr style="background:var(--bg-secondary);">
+          ${['File','Provider / Region','Events','Unique IPs','Countries','CVEs','Started','Status',''].map(h=>
+            `<th style="text-align:left;padding:7px 8px;color:var(--text-secondary);border-bottom:1px solid var(--border);white-space:nowrap;">${h}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+        ${comparison.map(r=>`<tr class="table-row" id="imp-row-${r.id}">
+          <td style="padding:6px 8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${r.source_file||''}">
+            <span style="font-family:monospace;font-size:11px;">${(r.source_file||'').replace('/Users/mdalmarufmia/Documents/','…/')}</span>
+          </td>
+          <td style="padding:6px 8px;color:var(--text-secondary);">
+            ${r.provider||'—'} ${r.region?'/ '+r.region:''}
+          </td>
+          <td style="padding:6px 8px;font-weight:700;color:var(--accent);">${fmt(r.events)}</td>
+          <td style="padding:6px 8px;">${fmt(r.unique_ips)}</td>
+          <td style="padding:6px 8px;">${fmt(r.countries)}</td>
+          <td style="padding:6px 8px;color:var(--red);">${fmt(r.cve_events)}</td>
+          <td style="padding:6px 8px;color:var(--text-secondary);font-size:10px;">${(r.started_at||'').slice(0,16)}</td>
+          <td style="padding:6px 8px;">
+            <span class="sev-badge ${r.status==='done'?'sev-low':r.status==='error'?'sev-critical':'sev-medium'}" style="font-size:9px;">${r.status||'?'}</span>
+          </td>
+          <td style="padding:6px 8px;">
+            <button onclick="deleteImport('${r.id}')"
+                    style="background:rgba(248,81,73,.12);color:var(--red);border:1px solid rgba(248,81,73,.3);
+                           padding:2px 8px;border-radius:4px;font-size:10px;cursor:pointer;white-space:nowrap;">
+              🗑 Delete
+            </button>
+          </td>
+        </tr>`).join('')}
+        </tbody></table>`;
+    } else {
+      el.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text-secondary);">No imports yet. Click "Import Logs" to begin.</div>';
+    }
+
+    // Sources chart
+    if(comparison.length && document.getElementById('chart-sources')) {
+      if(charts.sources) charts.sources.destroy();
+      charts.sources = new Chart(document.getElementById('chart-sources').getContext('2d'), {
+        type:'bar',
+        data:{
+          labels:comparison.map(r=>(r.source_file||'?').slice(0,25)),
+          datasets:[
+            {label:'Events',data:comparison.map(r=>r.events||0),backgroundColor:'#58a6ff',borderRadius:3},
+            {label:'Unique IPs',data:comparison.map(r=>r.unique_ips||0),backgroundColor:'#3fb950',borderRadius:3},
+          ]
+        },
+        options:{responsive:true,plugins:{legend:{labels:{color:'#8b949e',font:{size:11}}}},
+                 scales:{x:{ticks:{color:'#8b949e',font:{size:9}},grid:{color:'#21262d'}},
+                         y:{ticks:{color:'#8b949e'},grid:{color:'#21262d'}}}}
+      });
+    }
+
+    // ASN list
+    const el2 = document.getElementById('asn-list');
+    el2.innerHTML = asns.map(a=>`
+      <div style="padding:6px 0;border-bottom:1px solid var(--border);">
+        <div style="display:flex;justify-content:space-between;">
+          <span style="font-size:11px;font-family:monospace;">${a.asn||'?'}</span>
+          <span style="font-size:11px;font-weight:700;color:var(--accent);">${fmt(a.events)}</span>
+        </div>
+        <div style="font-size:10px;color:var(--text-secondary);">${a.isp||'?'} · ${a.country||'?'} · ${fmt(a.unique_ips)} IPs</div>
+      </div>`).join('');
+
+  } catch(e) { console.error('Research error', e); }
+}
+
+// ── Imports loader ────────────────────────────────────────────────────────────
+async function loadImports() {
+  try {
+    const imports = await fetch(API+'/api/imports').then(r=>r.json());
+    const sel = document.getElementById('import-select');
+    const current = sel.value;
+    sel.innerHTML = '<option value="">All Imports (Combined View)</option>';
+    imports.forEach(imp => {
+      const label = `${imp.source_file||'?'} · ${imp.provider||imp.source_type||'?'} · ${fmt(imp.imported)} events`;
+      const opt = document.createElement('option');
+      opt.value = imp.id;
+      opt.textContent = label;
+      if (imp.status === 'processing') opt.textContent += ' ⏳';
+      sel.appendChild(opt);
+    });
+    if (current) sel.value = current;
+    const done = imports.filter(i=>i.status==='done').length;
+    const proc = imports.filter(i=>i.status==='processing').length;
+    document.getElementById('import-badge').textContent =
+      `${done} imported${proc?' · '+proc+' processing':''}`;
+  } catch(e) { console.error('Imports error', e); }
+}
+
+function onImportChange() {
+  currentImport = document.getElementById('import-select').value;
+  const active = document.querySelector('.tab-btn.active');
+  if (active) {
+    const tabs = ['executive','soc','threat','iot','research'];
+    const tab = tabs[Array.from(document.querySelectorAll('.tab-btn')).indexOf(active)];
+    refreshTab(tab||'executive');
+  }
+}
+
+// ── Upload / Import modal ─────────────────────────────────────────────────────
+let selectedFile = null;
+let importMode   = 'upload';  // 'upload' | 'path' | 'folder'
+
+function openUpload() {
+  document.getElementById('upload-modal').style.display='flex';
+  setImportMode('path');  // default to local path — best for large files
+}
+function closeUpload(e) {
+  if (!e || e.target===document.getElementById('upload-modal'))
+    document.getElementById('upload-modal').style.display='none';
+}
+function setImportMode(mode) {
+  importMode = mode;
+  ['upload','path','folder'].forEach(m => {
+    document.getElementById('mode-'+m).style.display = m===mode ? 'block' : 'none';
+    const btn = document.getElementById('mode-'+m+'-btn');
+    btn.style.background = m===mode ? 'var(--accent)' : 'var(--bg-card)';
+    btn.style.color      = m===mode ? '#fff'          : 'var(--text-secondary)';
+  });
+  // Re-evaluate button state
+  if (mode==='upload') {
+    const ok = !!selectedFile;
+    document.getElementById('upload-btn').disabled = !ok;
+    document.getElementById('upload-btn').style.opacity = ok?'1':'0.5';
+  } else {
+    document.getElementById('upload-btn').disabled = false;
+    document.getElementById('upload-btn').style.opacity = '1';
+  }
+}
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if (f) { setImportMode('upload'); handleFileSelect(f); }
+}
+function handleFileSelect(f) {
+  selectedFile = f;
+  document.getElementById('upload-file-info').style.display='block';
+  document.getElementById('upload-filename').textContent = f.name;
+  document.getElementById('upload-filesize').textContent = (f.size/1048576).toFixed(1)+' MB';
+  document.getElementById('upload-btn').disabled=false;
+  document.getElementById('upload-btn').style.opacity='1';
+}
+function validateLocalPath() {
+  const v = document.getElementById('local-path-input').value.trim();
+  const hint = document.getElementById('path-hint');
+  if (!v) { hint.textContent=''; return; }
+  const ext = v.split('.').pop().toLowerCase();
+  const supported = ['db','json','jsonl','csv','log','txt','ndjson'];
+  if (supported.includes(ext)) {
+    hint.style.color='var(--green)';
+    hint.textContent = `✓ Supported format (.${ext})`;
+  } else {
+    hint.style.color='var(--text-secondary)';
+    hint.textContent = `File extension .${ext} — will attempt auto-detection`;
+  }
+}
+
+function _showProgress(msg) {
+  document.getElementById('upload-progress').style.display='block';
+  document.getElementById('upload-status').textContent = msg;
+}
+function _setProgress(pct, msg) {
+  document.getElementById('upload-progress-fill').style.width = pct+'%';
+  if (msg) document.getElementById('upload-status').textContent = msg;
+}
+
+async function startImport() {
+  const btn    = document.getElementById('upload-btn');
+  const server   = document.getElementById('upload-server').value;
+  const provider = document.getElementById('upload-provider').value;
+  const region   = document.getElementById('upload-region').value;
+
+  btn.disabled=true;
+
+  if (importMode === 'upload') {
+    if (!selectedFile) return;
+    btn.textContent = 'Uploading…';
+    _showProgress('Uploading file…');
+    const form = new FormData();
+    form.append('file',            selectedFile);
+    form.append('source_server',   server);
+    form.append('source_provider', provider);
+    form.append('source_region',   region);
+
+    const xhr = new XMLHttpRequest();
+    xhr.upload.onprogress = ev => {
+      if (ev.lengthComputable) {
+        const pct = Math.round(ev.loaded/ev.total*100);
+        _setProgress(pct, `Uploading ${pct}% — ${(ev.loaded/1048576).toFixed(0)}/${(ev.total/1048576).toFixed(0)} MB`);
+      }
+    };
+    xhr.onload = () => {
+      try {
+        const res = JSON.parse(xhr.responseText);
+        if (xhr.status >= 400) { _setProgress(0, 'Error: '+(res.detail||xhr.responseText)); btn.disabled=false; btn.textContent='Retry'; return; }
+        _setProgress(100, `Queued: ${res.filename} (${(res.size_bytes/1048576).toFixed(1)} MB) — processing…`);
+        btn.textContent='Done!';
+        setTimeout(()=>{ closeUpload(); loadImports(); startPolling(res.import_id); }, 1000);
+      } catch { _setProgress(0,'Upload error'); btn.disabled=false; btn.textContent='Retry'; }
+    };
+    xhr.onerror = () => { _setProgress(0,'Network error — check server is running'); btn.disabled=false; btn.textContent='Retry'; };
+    xhr.open('POST', API+'/api/upload');
+    xhr.send(form);
+
+  } else if (importMode === 'path') {
+    const path = document.getElementById('local-path-input').value.trim();
+    if (!path) { alert('Enter a file path'); btn.disabled=false; return; }
+    btn.textContent = 'Importing…';
+    _showProgress('Reading file from disk…');
+    try {
+      const form = new FormData();
+      form.append('path',            path);
+      form.append('source_server',   server);
+      form.append('source_provider', provider);
+      form.append('source_region',   region);
+      const res = await fetch(API+'/api/import-path', {method:'POST', body:form});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || res.statusText);
+      _setProgress(100, `Queued: ${data.filename} (${data.size_mb} MB) — processing…`);
+      btn.textContent='Done!';
+      setTimeout(()=>{ closeUpload(); loadImports(); startPolling(data.import_id); }, 1000);
+    } catch(e) {
+      _setProgress(0, 'Error: '+e.message);
+      btn.disabled=false; btn.textContent='Retry';
+    }
+
+  } else if (importMode === 'folder') {
+    const folderPath = document.getElementById('folder-path-input').value.trim();
+    if (!folderPath) { alert('Enter a folder path'); btn.disabled=false; return; }
+    btn.textContent = 'Scanning…';
+    _showProgress('Scanning folder for log files…');
+    try {
+      const form = new FormData();
+      form.append('folder_path',     folderPath);
+      form.append('source_server',   server);
+      form.append('source_provider', provider);
+      form.append('source_region',   region);
+      const res = await fetch(API+'/api/import-folder', {method:'POST', body:form});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || res.statusText);
+      _setProgress(100, `Queued ${data.files_queued} file(s) for processing…`);
+      btn.textContent='Done!';
+      setTimeout(()=>{ closeUpload(); loadImports(); startPolling(); }, 1000);
+    } catch(e) {
+      _setProgress(0, 'Error: '+e.message);
+      btn.disabled=false; btn.textContent='Retry';
+    }
+  }
+}
+
+// ── Live ingestion progress polling ──────────────────────────────────────────
+let _pollTimer      = null;
+let _activeImportId = null;
+
+function startPolling(importId) {
+  _activeImportId = importId || null;
+  if (_pollTimer) return;
+
+  const banner = document.getElementById('ingest-banner');
+  const fill   = document.getElementById('ingest-banner-fill');
+  const label  = document.getElementById('ingest-banner-label');
+  const pctEl  = document.getElementById('ingest-banner-pct');
+  if (banner) banner.style.display = 'flex';
+
+  _pollTimer = setInterval(async () => {
+    try {
+      const imports = await fetch(API+'/api/imports').then(r=>r.json());
+      const processing = imports.filter(i => i.status === 'processing');
+      await loadImports();
+
+      if (processing.length === 0) {
+        // All done
+        clearInterval(_pollTimer); _pollTimer = null; _activeImportId = null;
+        if (banner) banner.style.display = 'none';
+        await refreshTab('executive');
+        return;
+      }
+
+      // Show progress for the most recent active import
+      const active = processing[0];
+      if (_activeImportId && active.id !== _activeImportId) {
+        // use the one we started
+      }
+      const progressImport = _activeImportId
+        ? (processing.find(i=>i.id===_activeImportId) || active)
+        : active;
+
+      // Fetch detailed progress
+      try {
+        const prog = await fetch(`${API}/api/imports/${progressImport.id}/progress`).then(r=>r.json());
+        const total    = prog.total    || 0;
+        const imported = prog.imported || 0;
+        const pct = total > 0 ? Math.round(imported / total * 100) : 15;
+
+        if (label)  label.textContent  = `Importing ${progressImport.source_file || 'file'}… ${total > 0 ? fmt(total)+' rows' : ''}`;
+        if (fill)   fill.style.width   = Math.max(5, pct) + '%';
+        if (pctEl)  pctEl.textContent  = total > 0 ? `${fmt(imported)} / ${fmt(total)}` : 'processing…';
+      } catch(_) {
+        if (label) label.textContent = `Importing ${progressImport.source_file || 'file'}…`;
+        if (fill)  fill.style.width  = '25%';
+      }
+    } catch(e) {
+      console.error('Poll error', e);
+    }
+  }, 2000);
+}
+
+// ── Quick path picker ─────────────────────────────────────────────────────────
+function setQuickPath(p) {
+  document.getElementById('local-path-input').value = p;
+  validateLocalPath();
+}
+
+// ── World Attack Map (ECharts + world-atlas TopoJSON) ─────────────────────────
+let _worldMapReady = false;
+
+async function _ensureWorldMap() {
+  if (_worldMapReady) return true;
+  try {
+    const topo = await fetch(
+      'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json'
+    ).then(r => r.json());
+    const geojson = topojson.feature(topo, topo.objects.countries);
+    echarts.registerMap('world', geojson);
+    _worldMapReady = true;
+    return true;
+  } catch(e) {
+    console.warn('World map data could not be loaded:', e);
+    return false;
+  }
+}
+
+async function loadGeoMap() {
+  const container = document.getElementById('chart-geomap');
+  if (!container) return;
+
+  const mapReady = await _ensureWorldMap();
+  if (!mapReady) {
+    document.getElementById('map-loading').innerHTML =
+      '<span style="color:var(--text-secondary);">Map unavailable offline — check internet connection</span>';
+    return;
+  }
+
+  // Hide loading message
+  document.getElementById('map-loading').style.display = 'none';
+
+  try {
+    const data = await apiFetch('/api/geo/map');
+    if (!data.length) return;
+
+    if (!charts.geomap) {
+      charts.geomap = echarts.init(container, null, { renderer: 'canvas' });
+      window.addEventListener('resize', () => charts.geomap && charts.geomap.resize());
+    }
+
+    const maxEvents = Math.max(...data.map(d => d.events), 1);
+
+    charts.geomap.setOption({
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'item',
+        backgroundColor: 'rgba(13,17,23,.95)',
+        borderColor: '#30363d',
+        textStyle: { color: '#e6edf3', fontSize: 12 },
+        formatter: p => {
+          if (!p.data) return '';
+          const d = p.data;
+          return `<b style="color:#58a6ff">${d.name}</b><br/>
+                  Attacks: <b>${(d.value[2]||0).toLocaleString()}</b><br/>
+                  Unique IPs: <b>${(d.unique_ips||0).toLocaleString()}</b><br/>
+                  ${d.botnet?'Botnet events: <b style="color:#f0883e">'+d.botnet.toLocaleString()+'</b>':''}`;
+        }
+      },
+      geo: {
+        map: 'world',
+        roam: true,
+        zoom: 1.25,
+        center: [15, 25],
+        silent: false,
+        itemStyle: {
+          areaColor: '#1c2128',
+          borderColor: '#30363d',
+          borderWidth: 0.5
+        },
+        emphasis: {
+          label: { show: false },
+          itemStyle: { areaColor: '#2d3748' }
+        }
+      },
+      series: [
+        {
+          name: 'Attacks',
+          type: 'scatter',
+          coordinateSystem: 'geo',
+          data: data
+            .filter(d => d.latitude && d.longitude)
+            .map(d => ({
+              value: [+d.longitude, +d.latitude, +d.events],
+              name: d.country || 'Unknown',
+              unique_ips: d.unique_ips,
+              botnet: d.botnet,
+              tor: d.tor
+            })),
+          symbolSize: val => {
+            const e = val[2] || 1;
+            return Math.max(5, Math.min(55, Math.log10(e + 1) * 14));
+          },
+          itemStyle: {
+            color: params => {
+              const e = params.value[2];
+              if (e >= 500000) return '#f85149';
+              if (e >= 100000) return '#f0883e';
+              if (e >=  10000) return '#d29922';
+              if (e >=   1000) return '#58a6ff';
+              return '#3fb950';
+            },
+            opacity: 0.82,
+            shadowColor: 'rgba(0,0,0,.4)',
+            shadowBlur: 6
+          },
+          zlevel: 2
+        }
+      ]
+    }, true);
+
+  } catch(e) { console.error('Geomap error', e); }
+}
+
+// ── Import delete ─────────────────────────────────────────────────────────────
+async function deleteImport(id) {
+  if (!confirm('Delete this import and ALL its events permanently?')) return;
+  const row = document.getElementById('imp-row-' + id);
+  if (row) { row.style.opacity = '0.4'; row.style.pointerEvents = 'none'; }
+  try {
+    const res = await fetch(API + '/api/imports/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (!res.ok) throw new Error(await res.text());
+    await loadResearch();
+    await loadImports();
+    // Refresh current tab data since events changed
+    const active = document.querySelector('.tab-btn.active');
+    if (active) {
+      const tabs = ['executive','soc','threat','iot','research'];
+      const tab = tabs[Array.from(document.querySelectorAll('.tab-btn')).indexOf(active)];
+      if (tab && tab !== 'research') refreshTab(tab);
+    }
+  } catch(e) {
+    if (row) { row.style.opacity = '1'; row.style.pointerEvents = ''; }
+    alert('Delete failed: ' + e.message);
+  }
+}
+
+async function deleteAllImports() {
+  if (!confirm('Delete ALL imports and ALL events permanently? This cannot be undone.')) return;
+  try {
+    const res = await fetch(API + '/api/imports', { method: 'DELETE' });
+    if (!res.ok) throw new Error(await res.text());
+    currentImport = '';
+    document.getElementById('import-select').value = '';
+    await loadResearch();
+    await loadImports();
+    refreshTab('executive');
+  } catch(e) {
+    alert('Delete failed: ' + e.message);
+  }
+}
+
+// ── Export helpers ────────────────────────────────────────────────────────────
+function exportPDF() { window.open(API+'/api/reports/executive-pdf'+(currentImport?'?import_id='+currentImport:'')); }
+function exportIOCPDF() { window.open(API+'/api/reports/ioc-pdf'+(currentImport?'?import_id='+currentImport:'')); }
+function exportCSV() { window.open(API+'/api/reports/events-csv'+(currentImport?'?import_id='+currentImport:'')); }
+function exportIOC() { window.open(API+'/api/reports/ioc-list'+(currentImport?'?import_id='+currentImport:'')); }
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', async () => {
+  await checkHealth();
+  await refreshTab('executive');
+  setInterval(checkHealth, 30000);
+});
+</script>
+</body>
+</html>
